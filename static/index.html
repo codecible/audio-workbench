@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio Workbench · 本地音频转录与 AI 总结工作台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部导航栏 -->
+    <header class="app-header">
+      <div class="brand-group">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M8 7v10M4 10v4M16 6v12M20 9v6" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>Audio Workbench</h1>
+            <span class="badge-pill">通义千问驱动</span>
+          </div>
+          <p class="brand-sub">本地长音频极速转录 &amp; AI 结构化总结工作台</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-history" class="btn btn-outline" type="button">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" />
+            <path stroke-linecap="round" d="M12 7v5l3 2" />
+          </svg>
+          <span id="history-count-label">历史转录 (0)</span>
+        </button>
+
+        <button id="btn-new-audio" class="btn btn-outline" type="button">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" d="M12 5v14M5 12h14" />
+          </svg>
+          <span>选择新音频</span>
+        </button>
+
+        <button id="btn-apikey" class="btn btn-outline" type="button">
+          <span id="apikey-dot" class="status-dot dot-warn"></span>
+          <span id="apikey-label">配置 API Key</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 历史转录下拉抽屉 -->
+    <div id="history-drawer" class="history-drawer hidden">
+      <div class="history-header">
+        <span id="history-summary-text">最近本地历史转录（刷新页面不丢失，免重复扣费转写）</span>
+        <button id="btn-close-history" class="btn-link" type="button">收起</button>
+      </div>
+      <div id="history-grid" class="history-grid"></div>
+    </div>
+
+    <!-- 隐藏原生文件选择器與音频内核 -->
+    <input id="file-input" type="file" accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus,.wma,.mp4,.webm" class="hidden" />
+    <input id="relink-file-input" type="file" accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.aac,.flac,.ogg,.opus,.wma,.mp4,.webm" class="hidden" />
+    <audio id="audio-engine" preload="metadata"></audio>
+
+    <!-- ==================== 视图 1：初始选择音频与参数设置 ==================== -->
+    <main id="view-empty" class="view-container view-padded">
+      <div class="center-stack">
+        <!-- 拖拽/点击选择卡片 -->
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="选择或拖拽音频文件">
+          <div class="dropzone-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+            </svg>
+          </div>
+          <div class="dropzone-title">点击选择本地音频文件，或直接拖拽到此处</div>
+          <p class="dropzone-hint">支持 .m4a / .mp3 / .wav / .aac / .flac / .ogg / .mp4（最高支持 12 小时 / 2GB 长音频）</p>
+
+          <div id="selected-file-pill" class="selected-pill hidden">
+            <span class="pill-tag">已选音频</span>
+            <span id="selected-file-info" class="mono-text"></span>
+          </div>
+        </div>
+
+        <!-- 选完文件后的即时试听小卡片 -->
+        <div id="preview-player-card" class="sub-card preview-bar hidden">
+          <div class="preview-left">
+            <button id="preview-play-btn" class="play-circle-btn" type="button" title="试听音频">▶</button>
+            <div>
+              <div id="preview-filename" class="font-semibold"></div>
+              <div class="muted-xs">本地内存零延迟直读，可先试听确认音频内容</div>
+            </div>
+          </div>
+          <div class="preview-right mono-text">
+            <span id="preview-time">00:00 / 00:00</span>
+          </div>
+        </div>
+
+        <!-- 转写与总结参数卡片 -->
+        <div class="sub-card params-card">
+          <div class="section-title">转录与总结参数</div>
+          <div class="params-grid">
+            <label class="field-label">
+              <span>语言提示 (paraformer-v2)</span>
+              <select id="param-lang" class="select-input">
+                <option value="zh,en" selected>中英混合 (zh + en)</option>
+                <option value="zh">纯中文 (zh)</option>
+                <option value="en">英文 (en)</option>
+                <option value="ja">日语 (ja)</option>
+                <option value="auto">自动多语种</option>
+              </select>
+            </label>
+
+            <label class="field-label">
+              <span>说话人区分</span>
+              <select id="param-diarization" class="select-input">
+                <option value="auto" selected>开启 · 自动识别人数</option>
+                <option value="2">开启 · 2 人对话</option>
+                <option value="3">开启 · 3 人会议</option>
+                <option value="4">开启 · 4 人会议</option>
+                <option value="5">开启 · 5 人会议</option>
+                <option value="off">关闭说话人区分</option>
+              </select>
+            </label>
+
+            <label class="field-label">
+              <span>完成后自动 AI 总结</span>
+              <select id="param-autosummary" class="select-input">
+                <option value="meeting" selected>自动总结（会议纪要）</option>
+                <option value="interview">自动总结（访谈/对话梳理）</option>
+                <option value="lecture">自动总结（分享/课程笔记）</option>
+                <option value="off">仅转录，稍后手动点总结</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="params-footer">
+            <span class="muted-xs">采用百炼 48h 免费临时存储通道，云端到期自动销毁临时音频</span>
+            <button id="btn-start-transcribe" class="btn btn-primary btn-lg" type="button" disabled>
+              开始极速转录 →
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== 视图 2：上传与云端转写进度态 ==================== -->
+    <section id="view-progress" class="view-container view-padded hidden">
+      <div class="center-stack">
+        <!-- 边等边听迷你播放器 -->
+        <div class="sub-card preview-bar">
+          <div class="preview-left">
+            <button id="prog-play-btn" class="play-circle-btn" type="button">▶</button>
+            <div>
+              <div class="font-semibold">
+                <span id="prog-filename">audio.m4a</span>
+                <span id="prog-filemeta" class="muted-xs"></span>
+              </div>
+              <div class="muted-xs">转写进行中，可随时在本地试听音频</div>
+            </div>
+          </div>
+          <span id="prog-elapsed" class="badge-mono">已耗时 00:00</span>
+        </div>
+
+        <!-- 4 步状态机 -->
+        <div class="sub-card stepper-card">
+          <div class="stepper-head">
+            <span id="prog-headline" class="section-title">正在处理音频...</span>
+            <span id="prog-substatus" class="primary-xs">准备中</span>
+          </div>
+
+          <div class="progress-track">
+            <div id="prog-fill" class="progress-fill" style="width: 6%"></div>
+          </div>
+
+          <div class="step-list">
+            <div id="step-item-1" class="step-row">
+              <div class="step-left">
+                <span class="step-icon" id="step-icon-1">●</span>
+                <span>1. 获取百炼临时凭证并流式上传音频</span>
+              </div>
+              <span id="step-meta-1" class="mono-xs">0%</span>
+            </div>
+
+            <div id="step-item-2" class="step-row">
+              <div class="step-left">
+                <span class="step-icon" id="step-icon-2">○</span>
+                <span>2. Paraformer-v2 云端集群转写 &amp; 说话人分离</span>
+              </div>
+              <span id="step-meta-2" class="mono-xs">等待中</span>
+            </div>
+
+            <div id="step-item-3" class="step-row">
+              <div class="step-left">
+                <span class="step-icon" id="step-icon-3">○</span>
+                <span>3. 解析句子级毫秒时间戳并写入本地历史转录</span>
+              </div>
+              <span id="step-meta-3" class="mono-xs">等待中</span>
+            </div>
+
+            <div id="step-item-4" class="step-row">
+              <div class="step-left">
+                <span class="step-icon" id="step-icon-4">○</span>
+                <span>4. 衔接通义千问流式生成结构化总结</span>
+              </div>
+              <span id="step-meta-4" class="mono-xs">自动衔接</span>
+            </div>
+          </div>
+
+          <!-- 错误提示区 -->
+          <div id="prog-error-box" class="error-banner hidden">
+            <div id="prog-error-msg"></div>
+            <button id="btn-retry-back" class="btn btn-outline btn-sm" type="button">返回重新配置</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图 3：完成态双栏工作台 ==================== -->
+    <section id="view-done" class="done-wrapper hidden">
+      <!-- 顶部双行费用与单价明细栏（第1行：本次消耗费用与用量；第2行：模型计费单价） -->
+      <div id="billing-banner" class="billing-banner">
+        <div id="billing-line-1" class="billing-line-primary"></div>
+        <div id="billing-line-2" class="billing-line-secondary"></div>
+      </div>
+
+      <div class="workbench-grid">
+      <!-- 左栏：音频联动播放 & 互动逐字稿 -->
+      <div class="pane-left">
+        <!-- 顶部固定播放器 -->
+        <div class="player-box">
+          <div class="player-meta-row">
+            <div class="player-title-wrap">
+              <span id="done-filename" class="font-semibold truncate"></span>
+              <span id="done-stats" class="muted-xs"></span>
+            </div>
+            <div class="player-toggles">
+              <button id="btn-relink-audio" class="btn-link primary-xs hidden" type="button" title="历史转录不含原音频副本，点击关联本地音频即可点字跳音">
+                关联本地音频以启用回听
+              </button>
+              <label class="checkbox-label">
+                <input id="chk-autoscroll" type="checkbox" checked />
+                <span>播放自动跟随滚动</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="player-controls-row">
+            <button id="main-play-btn" class="play-circle-btn" type="button" title="播放 / 暂停">▶</button>
+            <span id="main-cur-time" class="mono-xs">00:00</span>
+            <input id="main-seek-slider" type="range" min="0" max="1000" value="0" class="seek-slider" />
+            <span id="main-dur-time" class="mono-xs muted">00:00</span>
+            <select id="main-speed" class="select-compact" title="播放倍速">
+              <option value="0.75">0.75x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+              <option value="2">2.0x</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 逐字稿工具条 -->
+        <div class="tx-toolbar">
+          <div class="segmented-group">
+            <button id="btn-mode-sentence" class="seg-btn active" type="button">逐句视图</button>
+            <button id="btn-mode-merged" class="seg-btn" type="button">合并同说话人</button>
+          </div>
+
+          <div class="tx-actions">
+            <input id="tx-search" type="search" placeholder="搜索逐字稿关键词..." class="search-input" />
+            <button id="btn-copy-tx" class="btn btn-outline btn-sm" type="button">复制</button>
+            <button id="btn-export-txt" class="btn btn-outline btn-sm" type="button">TXT</button>
+            <button id="btn-export-srt" class="btn btn-outline btn-sm" type="button">SRT</button>
+          </div>
+        </div>
+
+        <!-- 说话人改名栏 -->
+        <div id="speaker-bar" class="speaker-bar">
+          <span class="muted-xs">点击说话人改名：</span>
+          <div id="speaker-chips" class="speaker-chips"></div>
+        </div>
+
+        <!-- 逐字稿滚动列表 -->
+        <div id="transcript-scroll" class="transcript-list"></div>
+      </div>
+
+      <!-- 右栏：通义千问 AI 总结面板 -->
+      <div class="pane-right">
+        <div class="summary-controls">
+          <div class="summary-top-row">
+            <div class="summary-heading">
+              <span>AI 结构化总结</span>
+              <span id="summary-status-badge" class="badge-subtle">SSE 流式输出</span>
+            </div>
+            <select id="sum-model" class="select-compact">
+              <option value="qwen-plus" selected>qwen-plus (推荐)</option>
+              <option value="qwen-max">qwen-max (深度推理)</option>
+              <option value="qwen-turbo">qwen-turbo (极速)</option>
+            </select>
+          </div>
+
+          <div class="tpl-row" id="tpl-tabs">
+            <button data-tpl="meeting" class="tpl-chip active" type="button">会议纪要</button>
+            <button data-tpl="interview" class="tpl-chip" type="button">访谈/对话梳理</button>
+            <button data-tpl="lecture" class="tpl-chip" type="button">分享/课程笔记</button>
+          </div>
+
+          <div class="custom-prompt-row">
+            <input id="sum-custom-prompt" type="text" placeholder="补充要求（可选，如：重点提取某模块排期与待办责任人）..." class="text-input" />
+            <button id="btn-generate-sum" class="btn btn-primary" type="button">生成总结</button>
+            <button id="btn-stop-sum" class="btn btn-outline hidden" type="button">停止</button>
+          </div>
+        </div>
+
+        <!-- 总结内容区 -->
+        <div id="summary-content" class="summary-body markdown-body">
+          <div class="empty-summary-placeholder">
+            点击上方「生成总结」，通义千问将基于左侧逐字稿与说话人名称实时输出结构化纪要。
+          </div>
+        </div>
+
+        <!-- 底部导出栏 -->
+        <div class="summary-footer">
+          <button id="btn-copy-md" class="btn btn-outline btn-sm" type="button">复制 Markdown</button>
+          <div class="footer-right-btns">
+            <button id="btn-dl-sum" class="btn btn-outline btn-sm" type="button">下载总结 (.md)</button>
+            <button id="btn-dl-bundle" class="btn btn-primary btn-sm" type="button">下载总结+逐字稿合集 (.md)</button>
+          </div>
+        </div>
+      </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== 弹窗 1：API Key 配置 ==================== -->
+  <div id="modal-apikey" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>阿里云百炼 API Key 配置</h3>
+        <button id="btn-close-apikey" class="icon-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">
+          <span>DASHSCOPE_API_KEY</span>
+          <input id="input-apikey" type="password" placeholder="sk-xxxxxxxxxxxxxxxxxxxxxxxx" class="text-input mono-text" autocomplete="off" />
+          <span id="apikey-current-hint" class="muted-xs"></span>
+        </label>
+
+        <label class="field-label">
+          <span>接入地域节点</span>
+          <select id="input-baseurl" class="select-input">
+            <option value="https://dashscope.aliyuncs.com">中国大陆（北京）：https://dashscope.aliyuncs.com</option>
+            <option value="https://dashscope-intl.aliyuncs.com">国际（新加坡）：https://dashscope-intl.aliyuncs.com</option>
+          </select>
+        </label>
+
+        <p class="muted-xs tip-paragraph">
+          密钥仅保存在你本机 <code>audio-workbench/.env</code> 文件中（已加入 <code>.gitignore</code>），不会暴露在前端源码中。
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-apikey" class="btn btn-outline" type="button">取消</button>
+        <button id="btn-save-apikey" class="btn btn-primary" type="button">保存到本地 .env</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 2：说话人全局重命名 ==================== -->
+  <div id="modal-speaker" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>修改说话人名称</h3>
+        <button id="btn-close-speaker" class="icon-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">
+          <span id="speaker-modal-hint">将该说话人全局重命名为：</span>
+          <input id="input-speaker-name" type="text" placeholder="例如：王工 / 产品经理 / 主持人" class="text-input" maxlength="32" />
+        </label>
+        <p class="muted-xs">修改后左侧逐字稿将同步更新，点击「重新总结」即可按新姓名生成纪要与待办负责人。</p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-speaker" class="btn btn-outline" type="button">取消</button>
+        <button id="btn-save-speaker" class="btn btn-primary" type="button">确认修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 3：删除历史转录二次确认 ==================== -->
+  <div id="modal-confirm-delete" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>确认删除历史转录</h3>
+        <button id="btn-close-delete" class="icon-close" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="tip-paragraph" id="delete-confirm-text">确定要删除这条历史转录吗？</p>
+        <p class="muted-xs tip-paragraph">删除后将从本地 <code>history/</code> 目录永久移除该条逐字稿与总结记录，无法恢复。</p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-delete" class="btn btn-outline" type="button">取消</button>
+        <button id="btn-confirm-delete" class="btn btn-danger" type="button">确认删除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 轻提示 -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
