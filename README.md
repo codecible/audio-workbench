@@ -19,7 +19,9 @@
 
 ---
 
-## 二、 小白 3 分钟快速部署与使用
+## 二、 快速部署与使用
+
+大约需要 3 分钟。
 
 > **前置环境**：电脑已安装 **Python 3.8+**（macOS 默认自带，无需额外安装任何第三方依赖包）。
 
@@ -28,7 +30,6 @@
 git clone https://github.com/codecible/audio-workbench.git
 cd audio-workbench
 ```
-*(不熟悉 Git 的用户，也可以直接点击本页面右上角绿色 **`Code`** 按钮 → **`Download ZIP`** 下载并解压。)*
 
 ### 第 2 步：一键启动本地服务
 
@@ -51,7 +52,7 @@ cd audio-workbench
 
 ---
 
-## 三、 保姆级教程：如何创建阿里云百炼 API Key
+## 三、 如何创建阿里云百炼 API Key
 
 本项目使用阿里云官方的 **阿里云百炼（Model Studio / DashScope）** 提供的语音识别与大模型服务，按以下 5 步即可免费开通并拿到密钥：
 
